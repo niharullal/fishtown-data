@@ -35,6 +35,18 @@
     }
     input.addEventListener("focus", load);
     input.addEventListener("input", function () { load().then(render); });
+    Array.prototype.forEach.call(document.querySelectorAll(".chip[data-q]"), function (chip) {
+      chip.addEventListener("click", function () {
+        input.value = chip.getAttribute("data-q");
+        input.focus();
+        load().then(render);
+      });
+    });
+    var q0 = new URLSearchParams(location.search).get("q");
+    if (q0) { input.value = q0; load().then(render); }
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest(".search-wrap") && !e.target.closest(".chip")) list.innerHTML = "";
+    });
   }
 
   // Name filter on the restaurants page
