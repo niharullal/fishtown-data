@@ -276,6 +276,7 @@ viols = load("violations")
 permits = load("permits")
 reqs = load("requests_311")
 lics = load("licenses")
+transfers = load("transfers")
 with open(os.path.join(RAW, "fetched_at.txt")) as f:
     FETCHED = f.read().strip()
 TODAY = dt.date.fromisoformat(FETCHED)
@@ -303,6 +304,54 @@ for v in viols:
 permit_by = collections.defaultdict(list)
 for pm in permits:
     permit_by[pm["opa_account_num"]].append(pm)
+SALE_TYPES = {"DEED", "DEED SHERIFF", "SHERIFF'S DEED", "DEED MISCELLANEOUS TAXABLE",
+              "MISCELLANEOUS DEED TAXABLE", "DEED RTT - OTHER", "DEED LAND BANK"}
+_seen_docs = set()
+transfer_by = collections.defaultdict(list)
+for t in sorted(transfers, key=lambda t: t["display_date"] or "", reverse=True):
+    if t["document_id"] in _seen_docs or not t["opa_account_num"]:
+        continue
+    _seen_docs.add(t["document_id"])
+    transfer_by[t["opa_account_num"]].append(t)
+
+
+def is_sale(t):
+    return t["document_type"].strip() in SALE_TYPES and (t["total_consideration"] or 0) >= 1000
+
+
+def transfer_kind(t):
+    dtp = t["document_type"].strip()
+    if "SHERIFF" in dtp:
+        return "Sheriff sale"
+    if "CONDEMNATION" in dtp:
+        return "Condemnation"
+    if "LAND BANK" in dtp:
+        return "Land bank transfer"
+    if "ADVERSE" in dtp:
+        return "Adverse possession"
+    if "DECEASED" in dtp:
+        return "Estate transfer"
+    return "Sale" if is_sale(t) else "Nominal transfer"
+
+
+def transfer_price(t):
+    if not is_sale(t):
+        return "<span class=\"muted\">No sale price</span>"
+    n = t["property_count"] or 1
+    return money(t["total_consideration"]) + (f" <span class=\"muted\">for {n} properties</span>" if n > 1 else "")
+
+
+def last_sale(pid, p):
+    """Most recent priced deed from the transfer records, falling back to the OPA sale fields."""
+    sales = [t for t in transfer_by.get(pid, []) if is_sale(t)]
+    if sales and day(sales[0]["display_date"]) >= day(p["sale_date"]):
+        t = sales[0]
+        return t["total_consideration"], t["display_date"], (t["property_count"] or 1)
+    if (p["sale_price"] or 0) >= 1000:
+        return p["sale_price"], p["sale_date"], 1
+    return None, p["sale_date"], 1
+
+
 req_by_addr = collections.defaultdict(list)
 for r in reqs:
     req_by_addr[norm_addr(r["address"])].append(r)
@@ -353,6 +402,17 @@ def violations_section(vs, depth):
         f"<section><h2>Code violations <span class=\"count\">{len(vs):,} total, {open_n} open</span></h2>"
         + table(["Date", "Violation", "Status"], rows, "No code violations on record.")
         + more + "</section>"
+    )
+
+
+def sales_section(ts):
+    rows = [[pretty_date(t["display_date"]), esc(transfer_kind(t)), transfer_price(t)] for t in ts[:40]]
+    n_sales = sum(is_sale(t) for t in ts)
+    return (
+        f"<section><p class=\"eyebrow dark\">Deed records</p><h2>Sale history <span class=\"count\">{n_sales} sale{'s' if n_sales != 1 else ''}, {len(ts)} deed{'s' if len(ts) != 1 else ''}</span></h2>"
+        + table(["Date", "Type", "Price"], rows, "No deeds on record for this parcel.")
+        + "<p class=\"muted small-note\">From Department of Records deed filings. Nominal transfers, such as between family members, have no sale price. Recent sales can take a few weeks to appear.</p>"
+        + "</section>"
     )
 
 
@@ -421,7 +481,7 @@ for p in props:
         ("Bathrooms", p["number_of_bathrooms"]),
         ("Stories", p["number_stories"]),
         ("Zoning", p["zoning"]),
-        ("Owner", owner_label(p["owner_1"])),
+        ("Owner of record", owner_label(p["owner_1"])),
         ("Parcel number", pid),
     ]
     facts_html = "<dl class=\"facts\">" + "".join(
@@ -446,6 +506,8 @@ for p in props:
         )
         biz_html = f"<section><h2>Food businesses at this address</h2><ul>{items}</ul></section>"
 
+    ls_price, ls_date, ls_n = last_sale(pid, p)
+    deeds = transfer_by.get(pid, [])
     top = hero(
         title_case(p["category_code_description"]) or "Property",
         title, f"Fishtown, Philadelphia, PA {esc((p.get('zip_code') or '19125')[:5])}",
@@ -460,11 +522,12 @@ for p in props:
     body = (
         "<div class=\"stats lift\">"
         + stat("Assessed value", money(p["market_value"]), "City assessment")
-        + stat("Last sale", money(p["sale_price"]) if (p["sale_price"] or 0) >= 1000 else "Nominal transfer", pretty_date(p["sale_date"]))
+        + stat("Last sale", money(ls_price) + (f" ({ls_n} props)" if ls_n > 1 else "") if ls_price else "No priced sale", pretty_date(ls_date))
         + stat("Open violations", f"{open_v}", tone="alert" if open_v else "")
         + stat("Permits on record", f"{len(ps)}")
         + "</div>"
         + (f"<section><h2>Assessed value over time</h2>{sparkline(trend)}</section>" if len(trend) > 1 else "")
+        + sales_section(deeds)
         + f"<section><h2>Details</h2>{facts_html}</section>"
         + f"<section><h2>Rental license</h2>{rental_html}</section>"
         + biz_html
@@ -614,8 +677,9 @@ req_30 = [r for r in reqs if days_ago(r["requested_datetime"]) <= 30]
 req_365 = [r for r in reqs if days_ago(r["requested_datetime"]) <= 365]
 top_req = collections.Counter(r["service_name"] for r in req_365).most_common(10)
 recent_sales = sorted(
-    [p for p in props if (p["sale_price"] or 0) >= 1000 and days_ago(p["sale_date"]) <= 365],
-    key=lambda p: p["sale_date"], reverse=True,
+    [t for ts in transfer_by.values() for t in ts
+     if is_sale(t) and (t["property_count"] or 1) == 1 and t["opa_account_num"] in by_parcel and days_ago(t["display_date"]) <= 365],
+    key=lambda t: t["display_date"], reverse=True,
 )
 
 sf = [p["parcel_number"] for p in props if p["category_code_description"] == "SINGLE FAMILY"]
@@ -633,7 +697,7 @@ def link_or_text(pid, text):
 
 viol_rows = [[pretty_date(v["violationdate"]), link_or_text(v["opa_account_num"], title_case(v["address"])), esc(title_case(clean(v["violationcodetitle"])))] for v in recent_viol[:25]]
 perm_rows = [[pretty_date(x["permitissuedate"]), link_or_text(x["opa_account_num"], title_case(x["address"])), esc(title_case(clean(x["typeofwork"]) or x["permitdescription"]))] for x in recent_perm[:25]]
-sale_rows = [[pretty_date(p["sale_date"]), link_or_text(p["parcel_number"], prop_title(p)), money(p["sale_price"])] for p in recent_sales[:25]]
+sale_rows = [[pretty_date(t["display_date"]), link_or_text(t["opa_account_num"], prop_title(by_parcel[t["opa_account_num"]])), money(t["total_consideration"])] for t in recent_sales[:25]]
 
 home_top = hero(
     "Fishtown, Philadelphia", "Know the block before you sign the lease",
@@ -661,7 +725,7 @@ body = (
     + "<section class=\"promo\"><div><p class=\"eyebrow dark\">Eat and drink</p><h2>"
     + f"{len(new_12)} new restaurants and food spots opened this year</h2><p class=\"muted\">See what opened, what closed and what used to be at every address.</p></div>"
     + "<a class=\"btn\" href=\"restaurants/index.html\">Browse restaurants</a></section>"
-    + "<section><h2>Most recent recorded sales</h2><p class=\"muted\">City sale records usually lag one to three months behind the actual sale.</p>" + table(["Date", "Address", "Price"], sale_rows, "No recorded sales in the last year.") + "</section>"
+    + "<section><h2>Most recent recorded sales</h2><p class=\"muted\">From Department of Records deed filings, which usually run a few weeks to two months behind the actual sale.</p>" + table(["Date", "Address", "Price"], sale_rows, "No recorded sales in the last year.") + "</section>"
     + "<section><h2>New code violations, last 30 days</h2>" + table(["Date", "Address", "Violation"], viol_rows) + "</section>"
     + "<section><h2>New building permits, last 30 days</h2>" + table(["Date", "Address", "Work"], perm_rows) + "</section>"
 )
@@ -675,6 +739,7 @@ about = (
     "Coverage is ZIP code 19125, which includes Fishtown, East Kensington and part of Port Richmond.</p>"
     "<ul>"
     "<li><b>Properties and assessments:</b> Office of Property Assessment.</li>"
+    "<li><b>Sales:</b> Department of Records deed filings (real estate transfers). Buyer and seller names are not shown.</li>"
     "<li><b>Code violations, building permits and business licenses:</b> Department of Licenses and Inspections.</li>"
     "<li><b>311 requests:</b> Philly311, last 3 years, matched to properties by street address.</li>"
     "</ul>"

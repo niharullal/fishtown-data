@@ -61,6 +61,17 @@ QUERIES = {
         WHERE zipcode LIKE '{ZIP}%'
           AND requested_datetime >= now() - interval '3 years'
     """,
+    # Deeds from the Department of Records. Buyer and seller names
+    # (grantors/grantees) are deliberately not fetched.
+    "transfers": f"""
+        SELECT opa_account_num, document_id, document_type, display_date,
+               recording_date, total_consideration, property_count,
+               street_address, unit_num
+        FROM rtt_summary
+        WHERE zip_code LIKE '{ZIP}%'
+          AND document_type ILIKE '%DEED%'
+          AND display_date >= '1970-01-01'
+    """,
     "licenses": f"""
         SELECT opa_account_num, address, licensenum, licensetype,
                rentalcategory, numberofunits, business_name, legalentitytype,
