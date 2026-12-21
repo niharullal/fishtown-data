@@ -263,7 +263,8 @@
         headEl.innerHTML = '<p class="eyebrow dark">' + esc(spot.hood || "Near you") + "</p><h2>" + esc(spot.title) + "</h2>" +
           '<p class="nb-verdict">' + (close === checked ? "Everything on this list is" : close + " of " + checked + " everyday spots are") +
           " within a 10-minute walk.</p>" +
-          (spot.pid ? '<p><a href="' + root + "p/" + spot.pid + '.html">See the property record for this address</a></p>' : "");
+          (spot.pid ? '<p class="nb-links"><a href="' + root + "p/" + spot.pid + '.html">See the property record for this address</a>' +
+            '<button type="button" class="linkish" id="nb-copy" data-pid="' + esc(spot.pid) + '">Copy a link to these results</button></p>' : "");
         if (layer) {
           layer.addLayer(L.circleMarker([spot.lat, spot.lon], { radius: 9, color: "#ffffff", weight: 3, fillColor: "#0f2a3f", fillOpacity: 1 })
             .bindTooltip(esc(spot.title), { permanent: true, direction: "top", offset: [0, -8], className: "home-tip" }));
@@ -272,7 +273,6 @@
           map.invalidateSize();
           map.fitBounds(L.latLngBounds(framed), { padding: [24, 24], maxZoom: 17, animate: false });
         }
-        if (spot.pid && history.replaceState) history.replaceState(null, "", "?a=" + spot.pid);
       });
     }
     onPick = show;
@@ -325,7 +325,17 @@
         var s = ix.filter(function (x) { return x.pid === a0; })[0];
         if (s && s.lat != null) { input.value = s.title; show(s); }
       });
+      // Shared links open the address once; a reload starts from an empty search.
+      if (history.replaceState) history.replaceState(null, "", location.pathname);
     }
+    headEl.addEventListener("click", function (e) {
+      var b = e.target.closest("#nb-copy");
+      if (!b) return;
+      var url = location.origin + location.pathname + "?a=" + b.getAttribute("data-pid");
+      var done = function () { b.textContent = "Link copied"; setTimeout(function () { b.textContent = "Copy a link to these results"; }, 2000); };
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt("Copy this link:", url); });
+      else prompt("Copy this link:", url);
+    });
   }
 
   // ---------- nearby summary on property pages ----------

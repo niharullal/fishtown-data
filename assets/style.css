@@ -230,6 +230,9 @@ footer p { max-width: 720px; margin: 10px 0 0; }
 .spot-sub { font-size: 14px; color: var(--text-primary); margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .spot-extra { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
 .spot-extra:empty { display: none; }
+.nb-links { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; }
+.linkish { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }
+.linkish:hover { text-decoration: underline; text-underline-offset: 3px; }
 .nb-verdict { font-size: 17px; margin: 0 0 6px; }
 .nb-card h3 { display: flex; align-items: center; gap: 10px; }
 .nb-card h3 svg { width: 30px; height: 30px; flex: 0 0 30px; }
