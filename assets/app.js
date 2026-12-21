@@ -1,6 +1,7 @@
 (function () {
   var script = document.currentScript;
   var root = (script && script.getAttribute("data-root")) || "";
+  var ver = (script && script.getAttribute("data-v")) || "";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) {
@@ -9,7 +10,7 @@
   }
   var cache = {};
   function getJSON(name) {
-    if (!cache[name]) cache[name] = fetch(root + name).then(function (r) { return r.json(); });
+    if (!cache[name]) cache[name] = fetch(root + name + (ver ? "?v=" + ver : "")).then(function (r) { return r.json(); });
     return cache[name];
   }
 

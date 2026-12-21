@@ -8,6 +8,7 @@ import html
 import json
 import os
 import re
+import hashlib
 import shutil
 import statistics
 import urllib.parse
@@ -16,6 +17,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 SITE = os.path.join(ROOT, "site")
 SITE_NAME = "Fishtown Records"
+
+
+_VERSION = None
+
+
+def version():
+    """Short hash of the assets and data stamp, appended to asset and data URLs
+    so browsers drop cached copies as soon as a new build is deployed."""
+    global _VERSION
+    if _VERSION is None:
+        h = hashlib.sha1(str(FETCHED).encode())
+        for name in ("app.js", "style.css"):
+            with open(os.path.join(ROOT, "assets", name), "rb") as f:
+                h.update(f.read())
+        _VERSION = h.hexdigest()[:10]
+    return _VERSION
 AREA = "Fishtown, Northern Liberties and East Kensington"
 HOODS = ["Fishtown", "Northern Liberties", "East Kensington"]
 
@@ -198,7 +215,7 @@ def page(title, body, depth=0, description="", top="", tab="", head=""):
         "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>"
         "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap\">"
         f"<link rel=\"icon\" href=\"{up}assets/favicon.svg\" type=\"image/svg+xml\">"
-        f"<link rel=\"stylesheet\" href=\"{up}assets/style.css\">{head}</head><body>"
+        f"<link rel=\"stylesheet\" href=\"{up}assets/style.css?v={version()}\">{head}</head><body>"
         "<header class=\"top\"><div class=\"wrap\">"
         f"<a class=\"brand\" href=\"{up}index.html\">{LOGO}<span>{SITE_NAME}</span></a>"
         f"<nav>{nav}</nav></div></header>"
@@ -210,7 +227,7 @@ def page(title, body, depth=0, description="", top="", tab="", head=""):
         f"so check the official source before making decisions. Data refreshed {esc(pretty_date(FETCHED))}. "
         "Map data &copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors.</p>"
         "</div></footer>"
-        f"<script src=\"{up}assets/app.js\" data-root=\"{up}\"></script>"
+        f"<script src=\"{up}assets/app.js?v={version()}\" data-root=\"{up}\" data-v=\"{version()}\"></script>"
         "</body></html>"
     )
 
