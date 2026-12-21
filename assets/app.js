@@ -219,6 +219,51 @@
       return s.mk;
     }
 
+    // ---------- who lives here (census tract of the address) ----------
+    var peopleEl = document.getElementById("nb-people");
+    function demoFmt(v, kind) {
+      if (v == null) return "n/a";
+      if (kind === "money") return "$" + Math.round(v).toLocaleString("en-US");
+      if (kind === "pct") return Math.round(v) + "%";
+      return Math.round(v).toLocaleString("en-US");
+    }
+    function people(spot) {
+      if (!peopleEl) return;
+      getJSON("demographics.json").then(function (d) {
+        var tract = null;
+        (d.tracts || []).forEach(function (t) {
+          if (tract) return;
+          t.p.forEach(function (poly) {
+            if (!tract && inRing(spot.lon, spot.lat, poly[0]) && !poly.slice(1).some(function (h) { return inRing(spot.lon, spot.lat, h); })) tract = t;
+          });
+        });
+        if (!tract) { peopleEl.hidden = true; return; }
+        var hood = spot.hood && d.hoods[spot.hood] ? spot.hood : tract.h;
+        var hd = d.hoods[hood] || {}, city = d.city || {};
+        var cells = d.rows.map(function (row) {
+          var k = row[0], label = row[1], kind = row[2], v = tract.d[k];
+          if (v == null) return "";
+          var moe = tract.d[k + "_moe"];
+          var rough = moe && v && moe / v > 0.3 ? ' <span class="ppl-rough" title="Margin of error: plus or minus ' + demoFmt(moe, kind) + '">rough estimate</span>' : "";
+          var bar = kind === "pct"
+            ? '<div class="ppl-bar" aria-hidden="true"><span class="ppl-fill" style="width:' + Math.min(100, v) + '%"></span>' +
+              (city[k] != null ? '<span class="ppl-tick" style="left:' + Math.min(100, city[k]) + '%"></span>' : "") + "</div>"
+            : "";
+          var cmp = k === "pop" ? "in this census tract" :
+            esc(hood) + " " + demoFmt(hd[k], kind) + " · Philadelphia " + demoFmt(city[k], kind);
+          return '<div class="ppl"><div class="ppl-label">' + esc(label) + '</div><div class="ppl-value">' + demoFmt(v, kind) + rough + "</div>" +
+            bar + '<div class="ppl-cmp">' + cmp + "</div></div>";
+        }).join("");
+        peopleEl.innerHTML = '<p class="eyebrow dark">Who lives around here</p><h2>' + esc(tract.n) + "</h2>" +
+          '<p class="muted">The census tract this address is in, compared with ' + esc(hood) + " and Philadelphia. " +
+          "On the bars, the dark tick marks Philadelphia.</p>" +
+          '<div class="ppl-grid">' + cells + "</div>" +
+          '<p class="muted small-note">American Community Survey ' + esc(d.years) + " 5-year estimates from the U.S. Census Bureau. " +
+          "One tract is a few thousand people, so treat small differences loosely. Race and ethnicity are left out on purpose.</p>";
+        peopleEl.hidden = false;
+      });
+    }
+
     function show(spot) {
       nb.setAttribute("data-picked", "1");
       getJSON("places.json").then(function (places) {
@@ -260,6 +305,7 @@
             top.map(function (h, i) { return item(h, cat.c + "-" + i); }).join("") + "</ol></div>";
         });
         lists.innerHTML = html;
+        people(spot);
         headEl.innerHTML = '<p class="eyebrow dark">' + esc(spot.hood || "Near you") + "</p><h2>" + esc(spot.title) + "</h2>" +
           '<p class="nb-verdict">' + (close === checked ? "Everything on this list is" : close + " of " + checked + " everyday spots are") +
           " within a 10-minute walk.</p>" +
@@ -380,5 +426,44 @@
         apply();
       });
     }
+  }
+  // ---------- restaurant search ----------
+
+  var rIn = document.getElementById("rest-search");
+  var rList = document.getElementById("rest-results");
+  if (rIn && rList) {
+    var rIndex = null, rHits = [];
+    function rLoad() {
+      return getJSON("restaurants.json").then(function (d) {
+        if (!rIndex) rIndex = d.r.map(function (r) {
+          return { id: r[0], name: r[1], addr: r[2], hood: d.h[r[3]], active: r[4] === 1, key: (r[1] + " " + r[2]).toLowerCase() };
+        });
+        return rIndex;
+      });
+    }
+    function rRender() {
+      var q = rIn.value.trim().toLowerCase().replace(/\s+/g, " ");
+      rHits = [];
+      rList.innerHTML = "";
+      if (q.length < 2 || !rIndex) return;
+      var words = q.split(" ");
+      for (var i = 0; i < rIndex.length && rHits.length < 12; i++) {
+        var key = rIndex[i].key;
+        if (words.every(function (w) { return key.indexOf(w) !== -1; })) rHits.push(rIndex[i]);
+      }
+      if (!rHits.length) { rList.innerHTML = '<li class="muted">No food business by that name or street.</li>'; return; }
+      rList.innerHTML = rHits.map(function (h) {
+        return '<li><a href="' + root + "r/" + h.id + '.html">' + esc(h.name) +
+          ' <span class="muted">' + esc(h.addr) + ", " + esc(h.hood) + (h.active ? "" : ", no longer active") + "</span></a></li>";
+      }).join("");
+    }
+    rIn.addEventListener("focus", rLoad);
+    rIn.addEventListener("input", function () { rLoad().then(rRender); });
+    rIn.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && rHits.length) { e.preventDefault(); location.href = root + "r/" + rHits[0].id + ".html"; }
+    });
+    document.addEventListener("click", function (e) { if (!e.target.closest(".search-wrap")) rList.innerHTML = ""; });
+    var rq = new URLSearchParams(location.search).get("q");
+    if (rq) { rIn.value = rq; rLoad().then(rRender); }
   }
 })();

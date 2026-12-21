@@ -16,7 +16,7 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 SITE = os.path.join(ROOT, "site")
-SITE_NAME = "Fishtown Records"
+SITE_NAME = "Around the Block"
 
 
 _VERSION = None
@@ -175,9 +175,14 @@ def write(path, content):
 
 LOGO = (
     "<svg class=\"logo\" viewBox=\"0 0 32 32\" aria-hidden=\"true\">"
-    "<path d=\"M3 16c4-6 10-9 16-9 3 0 5 1 7 2l3-3v20l-3-3c-2 1-4 2-7 2-6 0-12-3-16-9z\" fill=\"currentColor\"/>"
-    "<circle cx=\"20\" cy=\"14\" r=\"1.6\" fill=\"var(--navy)\"/></svg>"
+    "<path d=\"M4 28V14.5L16 5l12 9.5V28z\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/>"
+    "<rect x=\"8.5\" y=\"15\" width=\"4.5\" height=\"4.5\" rx=\"1\" fill=\"var(--navy)\"/>"
+    "<rect x=\"19\" y=\"15\" width=\"4.5\" height=\"4.5\" rx=\"1\" fill=\"var(--navy)\"/>"
+    "<rect x=\"13.5\" y=\"21\" width=\"5\" height=\"7\" rx=\"1\" fill=\"var(--navy)\"/></svg>"
 )
+SEARCH_ICON = ("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/>"
+               "<path d=\"M20 20l-4-4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>")
+
 WAVE = (
     "<svg class=\"wave\" viewBox=\"0 0 1440 60\" preserveAspectRatio=\"none\" aria-hidden=\"true\">"
     "<path d=\"M0 30c120 18 240 26 360 18S600 10 720 12s240 30 360 32 240-14 360-22v38H0z\" fill=\"var(--surface-0)\"/></svg>"
@@ -674,7 +679,7 @@ def rest_cards(ls, date_key, label, kind):
 
 def rest_li(ls):
     return "".join(
-        f"<li data-name=\"{esc(display_name(l).lower())}\" data-hood=\"{esc(l['hood'])}\"><a href=\"{rest_url(l['licensenum'], 1)}\">{esc(display_name(l))}</a>"
+        f"<li data-name=\"{esc((display_name(l) + ' ' + title_case(l['address'])).lower())}\" data-hood=\"{esc(l['hood'])}\"><a href=\"{rest_url(l['licensenum'], 1)}\">{esc(display_name(l))}</a>"
         f"<span class=\"muted\"> {esc(title_case(l['address']))}</span></li>"
         for l in ls
     )
@@ -683,7 +688,15 @@ def rest_li(ls):
 rest_top = hero(
     "Eat and drink", "Restaurants and food spots",
     f"Every food license the city has on file in {AREA}, with openings and closures tracked from license dates.",
+    "<div class=\"search-wrap\">" + SEARCH_ICON
+    + "<input id=\"rest-search\" class=\"search big\" placeholder=\"Search a restaurant, cafe or street, e.g. Frankford Ave\" autocomplete=\"off\" aria-label=\"Search restaurants\">"
+    + "<ul id=\"rest-results\" class=\"results\"></ul></div>",
 )
+# Active licenses first, so a current spot comes up before an old license with the same name.
+rest_index = [
+    [l["licensenum"], display_name(l), title_case(l["address"]), HOODS.index(l["hood"]) if l["hood"] in HOODS else 0, 1 if is_active(l) else 0]
+    for l in sorted(food, key=lambda l: (not is_active(l), display_name(l).lower()))
+]
 body = (
     "<div class=\"stats lift\">"
     + stat("Active food businesses", f"{len(active)}")
@@ -692,7 +705,7 @@ body = (
     + "</div>"
     + "<section><p class=\"eyebrow dark\">Just opened</p><h2>New in the last 12 months</h2>" + rest_cards(new_12, "initialissuedate", "Opened", "new") + "</section>"
     + "<section><p class=\"eyebrow dark\">Recently closed</p><h2>Licenses that went inactive</h2><p class=\"muted\">An inactive license can mean a closure or a lapsed renewal.</p>" + rest_cards(gone_12, "inactivedate", "Inactive", "gone") + "</section>"
-    + "<section><p class=\"eyebrow dark\">Directory</p><h2>All active food businesses</h2><div class=\"filter-row\"><input id=\"rest-filter\" class=\"search\" placeholder=\"Filter by name\" aria-label=\"Filter restaurants by name\">"
+    + "<section><p class=\"eyebrow dark\">Directory</p><h2>All active food businesses</h2><div class=\"filter-row\"><input id=\"rest-filter\" class=\"search\" placeholder=\"Filter by name or street\" aria-label=\"Filter restaurants by name or street\">"
     + "<div class=\"seg\" id=\"hood-filter\" role=\"group\" aria-label=\"Neighborhood\"><button class=\"on\" data-hood=\"\">All</button>"
     + "".join(f"<button data-hood=\"{esc(h)}\">{esc(h)}</button>" for h in HOODS) + "</div></div>"
     + f"<ul class=\"cols\" id=\"rest-list\">{rest_li(active)}</ul></section>"
@@ -750,15 +763,146 @@ viol_rows = [[pretty_date(v["violationdate"]), link_or_text(v["opa_account_num"]
 perm_rows = [[pretty_date(x["permitissuedate"]), link_or_text(x["opa_account_num"], title_case(x["address"])), esc(x["hood"]), esc(title_case(clean(x["typeofwork"]) or x["permitdescription"]))] for x in recent_perm[:25]]
 sale_rows = [[pretty_date(t["display_date"]), link_or_text(t["opa_account_num"], prop_title(by_parcel[t["opa_account_num"]])), esc(t["hood"]), money(t["total_consideration"])] for t in recent_sales[:25]]
 
-SEARCH_ICON = ("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/>"
-               "<path d=\"M20 20l-4-4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>")
-
 
 def search_box(placeholder, mode=""):
     return (
         f"<div class=\"search-wrap\">{SEARCH_ICON}"
         f"<input id=\"addr-search\" class=\"search big\" placeholder=\"{esc(placeholder)}\" autocomplete=\"off\" aria-label=\"Search an address\"{f' data-mode=\"{mode}\"' if mode else ''}>"
         "<ul id=\"addr-results\" class=\"results\"></ul></div>"
+    )
+
+
+# ---------- demographics ----------
+
+DEMO_PATH = os.path.join(ROOT, "data", "demographics.json")
+demo = None
+if os.path.exists(DEMO_PATH):
+    with open(DEMO_PATH, encoding="utf-8") as f:
+        demo = json.load(f)
+
+
+def _in_ring(x, y, ring):
+    inside = False
+    for i in range(len(ring)):
+        x1, y1 = ring[i]
+        x2, y2 = ring[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def _in_polys(x, y, polys):
+    return any(_in_ring(x, y, poly[0]) and not any(_in_ring(x, y, h) for h in poly[1:]) for poly in polys)
+
+
+def _pct(a, b):
+    return round(100 * a / b, 1) if a is not None and b else None
+
+
+def derive(s):
+    """Raw ACS counts and medians -> the shares and medians the site shows."""
+    g = lambda k: s.get(k)
+    degree = sum(g(k) or 0 for k in ("ba", "ma", "prof", "phd")) if g("edu_base") else None
+    active_travel = (g("walked") or 0) + (g("bike") or 0) if g("workers") else None
+    out = {
+        "pop": g("pop"), "age": g("age"),
+        "income": g("income"), "income_moe": g("income_moe"),
+        "rent": g("rent"), "rent_moe": g("rent_moe"),
+        "value": g("value"), "value_moe": g("value_moe"),
+        "renters": _pct(g("renters"), g("hh_tenure")),
+        "kids": _pct(g("kids"), g("hh")),
+        "alone": _pct(g("alone"), g("hh_type")),
+        "degree": _pct(degree, g("edu_base")),
+        "no_car": _pct(g("no_car"), g("hh_veh")),
+        "transit": _pct(g("transit"), g("workers")),
+        "walkbike": _pct(active_travel, g("workers")),
+        "wfh": _pct(g("wfh"), g("workers")),
+        "drove": _pct(g("drove"), g("workers")),
+    }
+    return {k: (round(v, 1) if isinstance(v, float) else v) for k, v in out.items() if v is not None}
+
+
+COUNT_KEYS = ["pop", "hh_tenure", "renters", "hh", "kids", "hh_type", "alone", "edu_base", "ba", "ma", "prof", "phd",
+              "workers", "drove", "transit", "bike", "walked", "wfh", "hh_veh", "no_car"]
+# Medians can't be added up across tracts; neighborhoods get a household-weighted
+# average of tract medians instead, weighted by the households each median describes.
+MEDIAN_WEIGHT = {"income": lambda s: s.get("hh_tenure"), "rent": lambda s: s.get("renters"),
+                 "value": lambda s: (s.get("hh_tenure") or 0) - (s.get("renters") or 0), "age": lambda s: s.get("pop")}
+
+demo_tracts, demo_hoods, demo_city = [], {}, {}
+if demo:
+    demo_city = derive(demo["city"])
+    located = [(float(p["lon"]), float(p["lat"]), p["hood"]) for p in props if p.get("lat") is not None and p.get("hood")]
+    sums = {h: collections.Counter() for h in HOODS}
+    med = {h: {k: [0.0, 0.0] for k in MEDIAN_WEIGHT} for h in HOODS}
+    for t in demo["tracts"]:
+        if not t["geoid"].startswith("42101") or not t["s"].get("pop"):
+            continue
+        xs = [c[0] for poly in t["poly"] for c in poly[0]]
+        ys = [c[1] for poly in t["poly"] for c in poly[0]]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        per = collections.Counter(h for x, y, h in located
+                                  if box[0] <= x <= box[2] and box[1] <= y <= box[3] and _in_polys(x, y, t["poly"]))
+        total = sum(per.values())
+        if not total:
+            continue
+        # Each tract counts toward a neighborhood by the share of its parcels inside it.
+        for h, n in per.items():
+            w = n / total
+            for k in COUNT_KEYS:
+                sums[h][k] += w * (t["s"].get(k) or 0)
+            for k, weight in MEDIAN_WEIGHT.items():
+                v, wt = t["s"].get(k), weight(t["s"])
+                if v is not None and wt:
+                    med[h][k][0] += w * wt * v
+                    med[h][k][1] += w * wt
+        demo_tracts.append({"n": t["name"], "h": per.most_common(1)[0][0], "p": t["poly"], "d": derive(t["s"])})
+    for h in HOODS:
+        agg = {k: round(v) for k, v in sums[h].items()}
+        for k, (num, den) in med[h].items():
+            if den:
+                agg[k] = round(num / den, 1) if k == "age" else round(num / den, -2 if k == "value" else 0)
+        demo_hoods[h] = derive(agg)
+        for k in ("income_moe", "rent_moe", "value_moe"):
+            demo_hoods[h].pop(k, None)
+
+# (key, label, kind) shared with app.js for the home page card.
+DEMO_ROWS = [
+    ("pop", "People", "count"), ("age", "Median age", "age"),
+    ("income", "Median household income", "money"), ("rent", "Median rent", "money"),
+    ("value", "Median home value", "money"), ("renters", "Households that rent", "pct"),
+    ("kids", "Households with kids", "pct"), ("alone", "People living alone", "pct"),
+    ("degree", "Adults with a bachelor's degree", "pct"), ("no_car", "Households without a car", "pct"),
+    ("transit", "Commute by transit", "pct"), ("walkbike", "Walk or bike to work", "pct"),
+    ("wfh", "Work from home", "pct"), ("drove", "Drive alone to work", "pct"),
+]
+
+
+def demo_fmt(v, kind):
+    if v is None:
+        return "n/a"
+    if kind == "money":
+        return f"${v:,.0f}"
+    if kind == "pct":
+        return f"{v:.0f}%"
+    if kind == "age":
+        return f"{v:.0f}"
+    return f"{v:,.0f}"
+
+
+def demo_table():
+    if not demo_hoods:
+        return ""
+    rows = [[esc(label)] + [demo_fmt(demo_hoods[h].get(k), kind) for h in HOODS] + [demo_fmt(demo_city.get(k), kind)]
+            for k, label, kind in DEMO_ROWS]
+    rows[0][-1] = demo_fmt(demo_city.get("pop"), "count")
+    return (
+        "<section><p class=\"eyebrow dark\">Who lives here</p><h2>Neighborhoods compared with Philadelphia</h2>"
+        + table([""] + HOODS + ["Philadelphia"], rows)
+        + f"<p class=\"muted small-note\">U.S. Census Bureau, American Community Survey {esc(demo['years'])} 5-year estimates. "
+        "Neighborhood figures combine census tracts, each counted by the share of its parcels inside the neighborhood. "
+        "Income, rent and home value for neighborhoods are household-weighted averages of tract medians. "
+        "Race and ethnicity are left out on purpose, since this site is often used to choose where to live.</p></section>"
     )
 
 
@@ -786,6 +930,7 @@ rec_body = (
     + (f"<section><p class=\"eyebrow dark\">Home values</p><h2>Median assessed value, single-family homes</h2>{sparkline(median_trend)}</section>" if median_trend else "")
     + f"<section><p class=\"eyebrow dark\">What neighbors report</p><h2>Top 311 requests, last 12 months</h2>{bars(top_req)}</section>"
     + "</div>"
+    + demo_table()
     + "<section class=\"promo\"><div><p class=\"eyebrow dark\">Eat and drink</p><h2>"
     + f"{len(new_12)} new restaurants and food spots opened this year</h2><p class=\"muted\">See what opened, what closed and what used to be at every address.</p></div>"
     + "<a class=\"btn\" href=\"../restaurants/index.html\">Browse restaurants</a></section>"
@@ -891,6 +1036,7 @@ home_body = (
     + "<section id=\"nb-head\" class=\"nb-head\"><p class=\"eyebrow dark\">Pick an address</p>"
     + "<h2>Search above, or try one of the examples</h2>"
     + f"<p class=\"muted\">Covers every address in {AREA}. Places up to about a mile outside the neighborhoods are included, so a store just across the line still counts.</p></section>"
+    + "<section id=\"nb-people\" class=\"nb-people\" hidden></section>"
     + "<div class=\"nb-grid\"><div id=\"nb-map\" class=\"nb-map\" role=\"region\" aria-label=\"Map of nearby places\"></div>"
     + "<div id=\"nb-lists\" class=\"nb-lists\"></div></div>"
     + "<p class=\"muted small-note\">Distances are straight-line. Walking times assume about 3 mph plus a little extra for street corners, so treat them as estimates. "
@@ -919,6 +1065,10 @@ about = (
     "<li><b>Schools:</b> City of Philadelphia schools dataset, covering public, charter, Catholic and private schools.</li>"
     "<li><b>Daycares:</b> Pennsylvania Department of Human Services list of licensed child care centers. Family and group child care homes operate out of private residences, so they are not shown.</li>"
     "</ul>"
+    "<h2>Who lives here</h2>"
+    "<p>Demographics come from the U.S. Census Bureau's American Community Survey 5-year estimates, by census tract. "
+    "They are survey estimates, so a single tract's numbers can be off by a fair amount; small differences between places don't mean much. "
+    "Race and ethnicity are left out on purpose: this site is often used to decide where to live, and housing guides avoid steering people by who their neighbors are.</p>"
     "<h2>Property and restaurant records</h2><ul>"
     "<li><b>Properties and assessments:</b> Office of Property Assessment.</li>"
     "<li><b>Sales:</b> Department of Records deed filings (real estate transfers). Buyer and seller names are not shown.</li>"
@@ -938,8 +1088,11 @@ write("index.html", page("How close is everything? Fishtown, Northern Liberties 
 write("records/index.html", page("Property records", rec_body, 1, top=rec_top, tab="records",
                                  description=f"Look up any address in {AREA}, Philadelphia: code violations, building permits, assessed values, sale history, rental licenses and 311 requests."))
 write("about.html", page("About the data", about, 0, top=about_top, tab="about"))
+write("restaurants.json", json.dumps({"h": HOODS, "r": rest_index}, separators=(",", ":"), ensure_ascii=False))
 write("search.json", json.dumps({"h": HOODS, "r": search_index}, separators=(",", ":")))
 write("places.json", json.dumps(places, separators=(",", ":"), ensure_ascii=False))
+write("demographics.json", json.dumps({"years": demo["years"] if demo else "", "city": demo_city, "hoods": demo_hoods,
+                                       "tracts": demo_tracts, "rows": DEMO_ROWS}, separators=(",", ":")))
 write("boundaries.json", json.dumps([{"name": b["name"], "polygons": b["polygons"]} for b in boundaries], separators=(",", ":")))
 asset_src = os.path.join(ROOT, "assets")
 shutil.copytree(asset_src, os.path.join(SITE, "assets"), dirs_exist_ok=True)

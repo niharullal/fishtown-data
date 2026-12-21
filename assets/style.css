@@ -298,3 +298,16 @@ footer p { max-width: 720px; margin: 10px 0 0; }
   nav a { padding: 6px 7px; font-size: 13.5px; }
 }
 .small-note { font-size: 13px; margin: 10px 0 0; }
+
+/* ---------- who lives here ---------- */
+.nb-people { margin-bottom: 18px; }
+.ppl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 22px; margin-top: 14px; }
+.ppl { border-top: 1px solid var(--border); padding: 10px 0 4px; }
+.ppl-label { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.ppl-value { font-family: var(--serif); font-weight: 700; font-size: 22px; line-height: 1.25; }
+.ppl-rough { font-family: var(--sans); font-weight: 500; font-size: 12px; color: var(--warn); background: var(--warn-bg); border-radius: 999px; padding: 1px 8px; vertical-align: middle; cursor: help; }
+.ppl-bar { position: relative; height: 8px; border-radius: 4px; background: var(--accent-track); margin: 6px 0 4px; }
+.ppl-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+.ppl-tick { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--navy); border-radius: 1px; box-shadow: 0 0 0 2px var(--surface-1); }
+.ppl-cmp { font-size: 13px; color: var(--text-secondary); }
+@media (max-width: 520px) { .ppl-grid { grid-template-columns: 1fr 1fr; gap: 6px 14px; } .ppl-value { font-size: 19px; } }

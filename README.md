@@ -1,4 +1,4 @@
-# Fishtown Records
+# Around the Block
 
 A static site for Fishtown, Northern Liberties and East Kensington in Philadelphia: a "what's nearby" lookup for any address, plus one page per property and per food business, built from public data.
 
@@ -21,6 +21,7 @@ Coverage follows the neighborhood boundaries in `data/boundaries.json` (OpenData
    - Parks: Parks and Recreation `ppr_properties` polygons (Carto), plus named OpenStreetMap parks the city doesn't run. Distance to a park is to its nearest edge.
    - Schools: city schools layer (ArcGIS), public, charter, Catholic and private.
    - Daycares: PA Department of Human Services child care provider list (data.pa.gov `ajn5-kaxt`), licensed centers only.
+   Demographics are separate, since the American Community Survey (ACS) only updates once a year. `scripts/fetch_demographics.py` writes `data/demographics.json` (committed) from the Census Bureau's table-based summary files, which need no API key (the Census API now requires one). It streams each national table file and keeps Philadelphia's tracts and the city total; tract shapes come from TIGERweb (2020 tracts). Rerun it each December when a new 5-year release lands. Race and ethnicity are left out on purpose, since the site is used to choose where to live.
 2. `scripts/build.py` turns them into static HTML in `site/`:
    - `index.html`: "How close is everything?" address lookup with a Leaflet map
    - `records/index.html`: records overview, neighborhood comparison and address search
@@ -29,6 +30,8 @@ Coverage follows the neighborhood boundaries in `data/boundaries.json` (OpenData
    - `restaurants/index.html`: openings, closures, directory
    - `search.json`: address index with coordinates and neighborhood
    - `places.json`, `boundaries.json`: nearby places and outlines for the map
+   - `demographics.json`: per-tract figures for the "Who lives around here" card, plus neighborhood and city totals. Neighborhood totals weight each tract by the share of its parcels inside the neighborhood; neighborhood medians are household-weighted averages of tract medians.
+   - `restaurants.json`: name and street index for the Restaurants search
 
    Distances are computed in the browser (`assets/app.js`): straight-line, with walking time estimated as distance x 1.25 at 3 mph.
 3. `.github/workflows/refresh.yml` runs both scripts every Monday and deploys `site/` to GitHub Pages. `data/raw/` and `site/` are not committed.
@@ -61,6 +64,5 @@ Then open http://localhost:8765. Only the Python standard library is used.
 ## Roadmap
 
 - Assigned public school per address from the School District's catchment boundaries.
-- Demographics by census tract (American Community Survey), if it adds value.
 - Phase 2: health inspection results, once a permitted source is confirmed.
 - Ads, then paid "watch this address" email alerts.
