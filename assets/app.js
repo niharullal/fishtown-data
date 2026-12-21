@@ -62,7 +62,8 @@
     return (mi < 10 ? mi.toFixed(1) : Math.round(mi)) + " mi";
   }
   // Straight-line distance, about 25% extra for the street grid, at 80 m per minute (3 mph).
-  function walk(m) { return Math.max(1, Math.round(m * 1.25 / 80)) + " min walk"; }
+  function walkMin(m) { return Math.max(1, Math.round(m * 1.25 / 80)); }
+  function walk(m) { return walkMin(m) + " min walk"; }
 
   var CATS = [
     { c: "grocery", label: "Grocery stores", one: "Grocery store", n: 3 },
@@ -188,11 +189,16 @@
     var headEl = document.getElementById("nb-head");
     var lists = document.getElementById("nb-lists");
 
-    function tile(c, value, note) {
+    function tile(c, h, name, extra) {
       var el = summary.querySelector('[data-cat="' + c + '"]');
       if (!el) return;
-      el.querySelector(".stat-value").textContent = value;
-      el.querySelector(".stat-note").textContent = note;
+      el.querySelector(".spot-walk").textContent = !h ? "Nothing close by" : h.m > 0 ? walk(h.m) : "You're in it";
+      el.querySelector(".spot-sub").textContent = !h ? "" : (h.m > 0 ? "to " : "") + name + (h.m > 0 ? ", " + fmtDist(h.m).replace(" ", "\u00a0") : "");
+      el.querySelector(".spot-extra").textContent = extra || "";
+    }
+    function icon(c) {
+      var svg = summary.querySelector('[data-cat="' + c + '"] svg');
+      return svg ? svg.outerHTML : "";
     }
     function item(h, key) {
       var d = h.p.d;
@@ -221,6 +227,7 @@
         if (layer) layer.clearLayers();
         var html = "";
         var pts = [[spot.lat, spot.lon]];
+        var close = 0, checked = 0;
         function keep(key, h, label, draw) {
           spots[key] = { h: h, label: label };
           // Frame the map on the walkable results; far stations stay listed and marked.
@@ -229,7 +236,10 @@
         CATS.forEach(function (cat) {
           if (cat.c === "transit") {
             var t = r.rail;
-            tile("transit", t ? fmtDist(t.m) : "n/a", t ? "El or subway: " + t.p.n + ", " + walk(t.m) : "");
+            var near = r.modes.Trolley && r.modes.Trolley.m < 800 ? "Trolley at " + r.modes.Trolley.p.n + ". " : "";
+            tile("transit", t, t ? t.p.n + " (" + t.p.k + ")" : "",
+              near + (r.busRoutes.length ? "Buses within 5 minutes: " + r.busRoutes.join(", ") : "No bus stop within 5 minutes"));
+            if (t) { checked++; if (walkMin(t.m) <= 10) close++; }
             var rows = MODES.filter(function (m) { return r.modes[m] && r.modes[m].m < 3000; }).map(function (m) {
               keep("t-" + m, r.modes[m], m, true);
               return item(r.modes[m], "t-" + m);
@@ -237,18 +247,22 @@
             var bus = r.busRoutes.length
               ? '<p class="nb-routes"><b>Bus routes within a 5-minute walk:</b> ' + r.busRoutes.map(esc).join(", ") + "</p>"
               : '<p class="nb-routes muted">No bus stops within a 5-minute walk.</p>';
-            html += '<div class="nb-card"><h3>Transit <span class="count">closest stop of each type</span></h3><ol>' + rows + "</ol>" + bus + "</div>";
+            html += '<div class="nb-card"><h3>' + icon("transit") + 'Transit <span class="count">closest stop of each type</span></h3><ol>' + rows + "</ol>" + bus + "</div>";
             return;
           }
           var top = (r.by[cat.c] || []).slice(0, cat.n);
-          if (!top.length) { tile(cat.c, "n/a", "None found nearby"); return; }
-          tile(cat.c, fmtDist(top[0].m), top[0].p.n + (top[0].m > 0 ? ", " + walk(top[0].m) : ""));
+          checked++;
+          if (!top.length) { tile(cat.c, null); return; }
+          tile(cat.c, top[0], top[0].p.n);
+          if (walkMin(top[0].m) <= 10) close++;
           top.forEach(function (h, i) { keep(cat.c + "-" + i, h, cat.one, i === 0); });
-          html += '<div class="nb-card"><h3>' + esc(cat.label) + "</h3><ol>" +
+          html += '<div class="nb-card"><h3>' + icon(cat.c) + esc(cat.label) + "</h3><ol>" +
             top.map(function (h, i) { return item(h, cat.c + "-" + i); }).join("") + "</ol></div>";
         });
         lists.innerHTML = html;
         headEl.innerHTML = '<p class="eyebrow dark">' + esc(spot.hood || "Near you") + "</p><h2>" + esc(spot.title) + "</h2>" +
+          '<p class="nb-verdict">' + (close === checked ? "Everything on this list is" : close + " of " + checked + " everyday spots are") +
+          " within a 10-minute walk.</p>" +
           (spot.pid ? '<p><a href="' + root + "p/" + spot.pid + '.html">See the property record for this address</a></p>' : "");
         if (layer) {
           layer.addLayer(L.circleMarker([spot.lat, spot.lon], { radius: 9, color: "#ffffff", weight: 3, fillColor: "#0f2a3f", fillOpacity: 1 })

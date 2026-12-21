@@ -814,15 +814,64 @@ def central_parcel(hood):
     return min(hp, key=lambda p: (p["lat"] - cy) ** 2 + (p["lon"] - cx) ** 2)
 
 
-CATS = [("grocery", "Grocery stores"), ("pharmacy", "Pharmacies"), ("gym", "Gyms"), ("transit", "Transit"),
-        ("park", "Parks"), ("school", "Schools"), ("daycare", "Daycares")]
-cat_counts = collections.Counter(p["c"] for p in places)
 examples = "".join(
     f"<button class=\"chip\" data-pid=\"{c['parcel_number']}\">{esc(h)}</button>"
     for h in HOODS for c in [central_parcel(h)]
 )
 LOCATE_ICON = ("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"4\" fill=\"currentColor\"/>"
                "<path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>")
+# Small flat illustrations for the nearby cards; app.js reuses them for the list headers.
+ICONS = {
+    "grocery": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#e3f4e8\"/>"
+        "<rect x=\"36\" y=\"10\" width=\"7\" height=\"24\" rx=\"3.5\" fill=\"#e9b872\" transform=\"rotate(18 39 22)\"/>"
+        "<circle cx=\"25\" cy=\"25\" r=\"8\" fill=\"#e8574a\"/><path d=\"M25 17c1-4 5-5 7-4-1 3-4 5-7 4z\" fill=\"#3fae5f\"/>"
+        "<path d=\"M14 32h36l-4 17a4 4 0 0 1-4 3H22a4 4 0 0 1-4-3z\" fill=\"#c98a4b\"/>"
+        "<rect x=\"12\" y=\"29\" width=\"40\" height=\"5\" rx=\"2.5\" fill=\"#a96d34\"/>"
+        "<path d=\"M24 38v10M32 38v10M40 38v10\" stroke=\"#a96d34\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"),
+    "pharmacy": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#fde6ec\"/>"
+        "<g transform=\"rotate(-35 32 34)\"><rect x=\"14\" y=\"26\" width=\"36\" height=\"16\" rx=\"8\" fill=\"#fff\" stroke=\"#e0567a\" stroke-width=\"2.5\"/>"
+        "<path d=\"M32 26H22a8 8 0 0 0 0 16h10z\" fill=\"#e0567a\"/><rect x=\"18\" y=\"29\" width=\"8\" height=\"3\" rx=\"1.5\" fill=\"#fff\" opacity=\".6\"/></g>"
+        "<circle cx=\"47\" cy=\"17\" r=\"8\" fill=\"#2f9e5b\"/><path d=\"M47 13v8M43 17h8\" stroke=\"#fff\" stroke-width=\"2.5\" stroke-linecap=\"round\"/></svg>"),
+    "gym": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#fff0de\"/>"
+        "<rect x=\"16\" y=\"32\" width=\"32\" height=\"4\" rx=\"2\" fill=\"#6b7280\"/>"
+        "<rect x=\"11\" y=\"23\" width=\"8\" height=\"22\" rx=\"3\" fill=\"#f08a24\"/><rect x=\"19\" y=\"26\" width=\"5\" height=\"16\" rx=\"2\" fill=\"#f6a85a\"/>"
+        "<rect x=\"45\" y=\"23\" width=\"8\" height=\"22\" rx=\"3\" fill=\"#f08a24\"/><rect x=\"40\" y=\"26\" width=\"5\" height=\"16\" rx=\"2\" fill=\"#f6a85a\"/>"
+        "<path d=\"M32 13v5M25 15l2 4M39 15l-2 4\" stroke=\"#f08a24\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>"),
+    "transit": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#e2eefb\"/>"
+        "<path d=\"M32 8v6M26 8h12\" stroke=\"#374151\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+        "<rect x=\"18\" y=\"14\" width=\"28\" height=\"33\" rx=\"7\" fill=\"#2f7fd1\"/>"
+        "<rect x=\"22\" y=\"19\" width=\"20\" height=\"12\" rx=\"3\" fill=\"#dbeafe\"/>"
+        "<rect x=\"18\" y=\"34\" width=\"28\" height=\"3\" fill=\"#f4c542\"/>"
+        "<circle cx=\"24\" cy=\"41\" r=\"2.2\" fill=\"#fff7cc\"/><circle cx=\"40\" cy=\"41\" r=\"2.2\" fill=\"#fff7cc\"/>"
+        "<path d=\"M23 47l-3 6M41 47l3 6M14 54h36\" stroke=\"#374151\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>"),
+    "park": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#e6f3df\"/>"
+        "<ellipse cx=\"32\" cy=\"51\" rx=\"21\" ry=\"4.5\" fill=\"#a8d891\"/>"
+        "<rect x=\"29\" y=\"33\" width=\"6\" height=\"18\" rx=\"2\" fill=\"#8a5a2b\"/>"
+        "<circle cx=\"23\" cy=\"30\" r=\"8\" fill=\"#4cb25f\"/><circle cx=\"41\" cy=\"30\" r=\"8\" fill=\"#4cb25f\"/><circle cx=\"32\" cy=\"22\" r=\"11\" fill=\"#3a9d4f\"/>"
+        "<circle cx=\"46\" cy=\"48\" r=\"2.2\" fill=\"#f2a1c0\"/><circle cx=\"18\" cy=\"49\" r=\"1.8\" fill=\"#f4c542\"/></svg>"),
+    "school": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#fff5d6\"/>"
+        "<path d=\"M32 7v7\" stroke=\"#374151\" stroke-width=\"1.6\"/><path d=\"M32 7h7l-2 2.5 2 2.5h-7z\" fill=\"#2f7fd1\"/>"
+        "<rect x=\"17\" y=\"28\" width=\"30\" height=\"22\" rx=\"2\" fill=\"#f6d36b\"/>"
+        "<path d=\"M13 30L32 15l19 15z\" fill=\"#e8574a\" stroke=\"#e8574a\" stroke-width=\"2\" stroke-linejoin=\"round\"/>"
+        "<circle cx=\"32\" cy=\"25\" r=\"3\" fill=\"#fff\"/>"
+        "<rect x=\"20\" y=\"33\" width=\"6\" height=\"6\" rx=\"1\" fill=\"#fff\"/><rect x=\"38\" y=\"33\" width=\"6\" height=\"6\" rx=\"1\" fill=\"#fff\"/>"
+        "<rect x=\"28\" y=\"38\" width=\"8\" height=\"12\" rx=\"1.5\" fill=\"#8a5a2b\"/></svg>"),
+    "daycare": (
+        "<svg viewBox=\"0 0 64 64\" aria-hidden=\"true\"><circle cx=\"32\" cy=\"32\" r=\"32\" fill=\"#efe8fb\"/>"
+        "<g font-family=\"Georgia,serif\" font-weight=\"700\" font-size=\"12\" fill=\"#fff\" text-anchor=\"middle\">"
+        "<rect x=\"12\" y=\"34\" width=\"18\" height=\"18\" rx=\"3\" fill=\"#8a63d2\"/><text x=\"21\" y=\"47.5\">A</text>"
+        "<rect x=\"33\" y=\"34\" width=\"18\" height=\"18\" rx=\"3\" fill=\"#f08a24\"/><text x=\"42\" y=\"47.5\">B</text>"
+        "<g transform=\"rotate(-8 31 24)\"><rect x=\"22\" y=\"15\" width=\"18\" height=\"18\" rx=\"3\" fill=\"#2f9e5b\"/><text x=\"31\" y=\"28.5\">C</text></g></g></svg>"),
+}
+# Transit first: it spans two columns so the seven cards fill two even rows of four.
+SPOTS = [("transit", "Getting around", "#e2eefb"), ("grocery", "Groceries", "#e3f4e8"), ("pharmacy", "Pharmacy", "#fde6ec"),
+         ("gym", "Gym", "#fff0de"), ("park", "Park", "#e6f3df"), ("school", "School", "#fff5d6"), ("daycare", "Daycare", "#efe8fb")]
 home_top = hero(
     "Fishtown · Northern Liberties · East Kensington", "How close is everything?",
     "Enter an address to see the nearest grocery stores, pharmacies, gyms, transit, parks, schools and daycares.",
@@ -832,11 +881,12 @@ home_top = hero(
 )
 home_body = (
     "<div id=\"nearby\">"
-    + "<div class=\"stats lift seven\" id=\"nb-summary\">"
+    + "<div class=\"spots\" id=\"nb-summary\">"
     + "".join(
-        f"<div class=\"stat\" data-cat=\"{c}\"><div class=\"stat-label\">{esc(label)}</div>"
-        f"<div class=\"stat-value\">{cat_counts.get(c, 0):,}</div><div class=\"stat-note\">in and around the area</div></div>"
-        for c, label in CATS)
+        f"<div class=\"spot\" data-cat=\"{c}\" style=\"--tint:{tint}\"><div class=\"spot-icon\">{ICONS[c]}</div>"
+        f"<div class=\"spot-text\"><div class=\"spot-label\">{esc(label)}</div><div class=\"spot-walk\">&nbsp;</div>"
+        "<div class=\"spot-sub\"></div><div class=\"spot-extra\"></div></div></div>"
+        for c, label, tint in SPOTS)
     + "</div>"
     + "<section id=\"nb-head\" class=\"nb-head\"><p class=\"eyebrow dark\">Pick an address</p>"
     + "<h2>Search above, or try one of the examples</h2>"
