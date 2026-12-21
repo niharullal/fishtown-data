@@ -16,6 +16,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 SITE = os.path.join(ROOT, "site")
 SITE_NAME = "Fishtown Records"
+AREA = "Fishtown, Northern Liberties and East Kensington"
+HOODS = ["Fishtown", "Northern Liberties", "East Kensington"]
 
 FOOD_TYPES = {
     "Food Preparing and Serving",
@@ -177,9 +179,17 @@ def badges(items):
     return "<div class=\"badges\">" + "".join(f"<span class=\"badge {k}\">{esc(t)}</span>" for k, t in items if t) + "</div>"
 
 
-def page(title, body, depth=0, description="", top=""):
+NAV = [("nearby", "index.html", "Nearby"), ("records", "records/index.html", "Records"),
+       ("restaurants", "restaurants/index.html", "Restaurants"), ("about", "about.html", "About")]
+
+
+def page(title, body, depth=0, description="", top="", tab="", head=""):
     up = "../" * depth
-    desc = esc(description or f"Public city records for {title}, Fishtown, Philadelphia.")
+    desc = esc(description or f"Public city records for {title}, Philadelphia.")
+    nav = "".join(
+        f"<a href=\"{up}{href}\"{' class=\"on\" aria-current=\"page\"' if key == tab else ''}>{label}</a>"
+        for key, href, label in NAV
+    )
     return (
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -188,19 +198,17 @@ def page(title, body, depth=0, description="", top=""):
         "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>"
         "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&display=swap\">"
         f"<link rel=\"icon\" href=\"{up}assets/favicon.svg\" type=\"image/svg+xml\">"
-        f"<link rel=\"stylesheet\" href=\"{up}assets/style.css\"></head><body>"
+        f"<link rel=\"stylesheet\" href=\"{up}assets/style.css\">{head}</head><body>"
         "<header class=\"top\"><div class=\"wrap\">"
         f"<a class=\"brand\" href=\"{up}index.html\">{LOGO}<span>{SITE_NAME}</span></a>"
-        "<nav>"
-        f"<a href=\"{up}index.html\">Neighborhood</a>"
-        f"<a href=\"{up}restaurants/index.html\">Restaurants</a>"
-        f"<a href=\"{up}about.html\">About</a>"
-        "</nav></div></header>"
+        f"<nav>{nav}</nav></div></header>"
         f"{top}<main class=\"wrap\">{body}</main>"
         "<footer><div class=\"wrap\">"
         f"<div class=\"foot-brand\">{LOGO}<span>{SITE_NAME}</span></div>"
-        "<p>Built from City of Philadelphia open data for ZIP 19125. Records can lag or contain errors, "
-        f"so check the official source before making decisions. Data refreshed {esc(pretty_date(FETCHED))}.</p>"
+        f"<p>Covers {AREA}. Built from City of Philadelphia open data, with places from OpenStreetMap, SEPTA and the "
+        "Pennsylvania Department of Human Services. Records can lag or contain errors, "
+        f"so check the official source before making decisions. Data refreshed {esc(pretty_date(FETCHED))}. "
+        "Map data &copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors.</p>"
         "</div></footer>"
         f"<script src=\"{up}assets/app.js\" data-root=\"{up}\"></script>"
         "</body></html>"
@@ -463,7 +471,10 @@ search_index = []
 for p in props:
     pid = p["parcel_number"]
     title = prop_title(p)
-    search_index.append([pid, title])
+    hood = p["hood"]
+    zip5 = (p.get("zip_code") or "")[:5]
+    has_geo = p["lat"] is not None and p["lon"] is not None
+    search_index.append([pid, title, round(p["lat"], 5) if has_geo else None, round(p["lon"], 5) if has_geo else None, HOODS.index(hood)])
     years = assess_by.get(pid, {})
     trend = [(y, years[y]) for y in sorted(years)]
     vs, ps = viol_by.get(pid, []), permit_by.get(pid, [])
@@ -510,14 +521,14 @@ for p in props:
     deeds = transfer_by.get(pid, [])
     top = hero(
         title_case(p["category_code_description"]) or "Property",
-        title, f"Fishtown, Philadelphia, PA {esc((p.get('zip_code') or '19125')[:5])}",
+        title, f"{esc(hood)}, Philadelphia, PA {esc(zip5)}",
         badges([
             ("bad" if open_v else "good", f"{open_v} open violation{'s' if open_v != 1 else ''}" if open_v else "No open violations"),
             ("good", "Active rental license") if active_rental else (("warn", "Rental license inactive") if rentals else ("neutral", "")),
             ("neutral", f"Built {p['year_built']}" if p["year_built"] and p["year_built"] != "0" else ""),
             ("neutral", f"{len(biz)} food business{'es' if len(biz) != 1 else ''}" if biz else ""),
         ]),
-        crumb="<a href=\"../index.html\">Fishtown</a> <span>/</span> Property",
+        crumb="<a href=\"../records/index.html\">Records</a> <span>/</span> " + esc(hood),
     )
     body = (
         "<div class=\"stats lift\">"
@@ -528,6 +539,9 @@ for p in props:
         + "</div>"
         + (f"<section><h2>Assessed value over time</h2>{sparkline(trend)}</section>" if len(trend) > 1 else "")
         + sales_section(deeds)
+        + (f"<section><p class=\"eyebrow dark\">Within walking distance</p><h2>What's nearby</h2>"
+           f"<div class=\"nearby-mini\" data-lat=\"{p['lat']}\" data-lon=\"{p['lon']}\"><p class=\"muted\">Loading nearby places...</p></div>"
+           f"<p><a class=\"btn ghost\" href=\"../index.html?a={pid}\">See everything nearby on a map</a></p></section>" if has_geo else "")
         + f"<section><h2>Details</h2>{facts_html}</section>"
         + f"<section><h2>Rental license</h2>{rental_html}</section>"
         + biz_html
@@ -536,7 +550,7 @@ for p in props:
         + requests_section(rs)
         + official_links(p["location"])
     )
-    write(f"p/{pid}.html", page(title, body, 1, top=top, description=f"{title}, Fishtown, Philadelphia: assessed value, sale history, code violations, building permits, rental license and 311 requests."))
+    write(f"p/{pid}.html", page(title, body, 1, top=top, tab="records", description=f"{title}, {hood}, Philadelphia: what's nearby, assessed value, sale history, code violations, building permits, rental license and 311 requests."))
 
 
 # ---------- restaurant pages ----------
@@ -570,7 +584,7 @@ for l in food:
     others = sorted([o for o in food_by_addr[norm_addr(l["address"])] if o["licensenum"] != l["licensenum"]],
                     key=lambda o: o["initialissuedate"] or "", reverse=True)
     other_rows = [[f"<a href=\"{rest_url(o['licensenum'], 1)}\">{esc(display_name(o))}</a>", esc(years_span(o)), esc(o["licensestatus"])] for o in others]
-    maps_q = urllib.parse.quote(f"{name if not name.startswith('Food business at') else ''} {l['address']} Philadelphia PA 19125".strip())
+    maps_q = urllib.parse.quote(f"{name if not name.startswith('Food business at') else ''} {l['address']} Philadelphia PA {(l.get('zip') or '')[:5]}".strip())
     licensed_as = ""
     legal = re.sub(r'\s*\([^()]*\)\s*$', '', l['business_name'] or '')
     if l.get("legalentitytype") != "Individual" and not name.startswith("Food business at") and not looks_like_person(legal):
@@ -578,7 +592,7 @@ for l in food:
     kind = "Restaurant, 30+ seats" if "30+" in l["licensetype"] else ("Restaurant" if l["licensetype"] == "Food Preparing and Serving" else l["licensetype"])
     has_cafe = any(is_active(c) for c in cafe)
     top = hero(
-        kind, name, f"{esc(addr)}, Fishtown, Philadelphia",
+        kind, name, f"{esc(addr)}, {esc(l['hood'])}, Philadelphia",
         badges([
             ("good" if is_active(l) else "warn", "Licensed and active" if is_active(l) else f"License {l['licensestatus'].lower()}"),
             ("neutral", f"Since {l['initialissuedate'][:4]}" if l["initialissuedate"] else ""),
@@ -611,7 +625,7 @@ for l in food:
         + (f"<li><a href=\"{prop_url(pid, 1)}\">Full property record for {esc(addr)}</a></li>" if p else "")
         + "</ul></section>"
     )
-    write(f"r/{l['licensenum']}.html", page(name, body, 1, top=top, description=f"{name} at {addr}, Fishtown, Philadelphia: license history, health inspection lookup, past businesses at this address, code violations and 311 requests."))
+    write(f"r/{l['licensenum']}.html", page(name, body, 1, top=top, tab="restaurants", description=f"{name} at {addr}, {l['hood']}, Philadelphia: license history, health inspection lookup, past businesses at this address, code violations and 311 requests."))
 
 
 # Restaurant directory (institutions such as schools are listed separately)
@@ -636,22 +650,22 @@ def rest_cards(ls, date_key, label, kind):
         f"<a class=\"card {kind}\" href=\"{rest_url(l['licensenum'], 1)}\">"
         f"<span class=\"card-date\">{label} {pretty_date(l[date_key])}</span>"
         f"<span class=\"card-name\">{esc(display_name(l))}</span>"
-        f"<span class=\"card-addr\">{esc(title_case(l['address']))}</span></a>"
+        f"<span class=\"card-addr\">{esc(title_case(l['address']))}, {esc(l['hood'])}</span></a>"
         for l in ls
     ) + "</div>"
 
 
 def rest_li(ls):
     return "".join(
-        f"<li data-name=\"{esc(display_name(l).lower())}\"><a href=\"{rest_url(l['licensenum'], 1)}\">{esc(display_name(l))}</a>"
+        f"<li data-name=\"{esc(display_name(l).lower())}\" data-hood=\"{esc(l['hood'])}\"><a href=\"{rest_url(l['licensenum'], 1)}\">{esc(display_name(l))}</a>"
         f"<span class=\"muted\"> {esc(title_case(l['address']))}</span></li>"
         for l in ls
     )
 
 
 rest_top = hero(
-    "Eat and drink", "Fishtown restaurants",
-    "Every food license the city has on file for ZIP 19125, with openings and closures tracked from license dates.",
+    "Eat and drink", "Restaurants and food spots",
+    f"Every food license the city has on file in {AREA}, with openings and closures tracked from license dates.",
 )
 body = (
     "<div class=\"stats lift\">"
@@ -661,14 +675,16 @@ body = (
     + "</div>"
     + "<section><p class=\"eyebrow dark\">Just opened</p><h2>New in the last 12 months</h2>" + rest_cards(new_12, "initialissuedate", "Opened", "new") + "</section>"
     + "<section><p class=\"eyebrow dark\">Recently closed</p><h2>Licenses that went inactive</h2><p class=\"muted\">An inactive license can mean a closure or a lapsed renewal.</p>" + rest_cards(gone_12, "inactivedate", "Inactive", "gone") + "</section>"
-    + "<section><p class=\"eyebrow dark\">Directory</p><h2>All active food businesses</h2><input id=\"rest-filter\" class=\"search\" placeholder=\"Filter by name\" aria-label=\"Filter restaurants by name\">"
+    + "<section><p class=\"eyebrow dark\">Directory</p><h2>All active food businesses</h2><div class=\"filter-row\"><input id=\"rest-filter\" class=\"search\" placeholder=\"Filter by name\" aria-label=\"Filter restaurants by name\">"
+    + "<div class=\"seg\" id=\"hood-filter\" role=\"group\" aria-label=\"Neighborhood\"><button class=\"on\" data-hood=\"\">All</button>"
+    + "".join(f"<button data-hood=\"{esc(h)}\">{esc(h)}</button>" for h in HOODS) + "</div></div>"
     + f"<ul class=\"cols\" id=\"rest-list\">{rest_li(active)}</ul></section>"
     + f"<section><h2>Schools and institutions with food licenses <span class=\"count\">{len(inst)}</span></h2><ul class=\"cols\">{rest_li(inst)}</ul></section>"
 )
-write("restaurants/index.html", page("Restaurants", body, 1, top=rest_top, description="Fishtown, Philadelphia restaurants: new openings, closures, licenses, health inspection lookups and violations."))
+write("restaurants/index.html", page("Restaurants", body, 1, top=rest_top, tab="restaurants", description=f"Restaurants in {AREA}, Philadelphia: new openings, closures, licenses, health inspection lookups and violations."))
 
 
-# ---------- neighborhood overview ----------
+# ---------- records tab ----------
 
 open_viol = [v for v in viols if v["simplifiedviolationstatus"] == "Open"]
 recent_viol = sorted({(v["opa_account_num"], day(v["violationdate"]), v["violationcodetitle"]): v for v in viols if days_ago(v["violationdate"]) <= 30}.values(), key=lambda v: v["violationdate"], reverse=True)
@@ -691,43 +707,135 @@ for y in years_all:
         median_trend.append((y, statistics.median(vals)))
 
 
-def link_or_text(pid, text):
-    return f"<a href=\"{prop_url(pid, 0)}\">{esc(text)}</a>" if pid in by_parcel else esc(text)
+def link_or_text(pid, text, depth=1):
+    return f"<a href=\"{prop_url(pid, depth)}\">{esc(text)}</a>" if pid in by_parcel else esc(text)
 
 
-viol_rows = [[pretty_date(v["violationdate"]), link_or_text(v["opa_account_num"], title_case(v["address"])), esc(title_case(clean(v["violationcodetitle"])))] for v in recent_viol[:25]]
-perm_rows = [[pretty_date(x["permitissuedate"]), link_or_text(x["opa_account_num"], title_case(x["address"])), esc(title_case(clean(x["typeofwork"]) or x["permitdescription"]))] for x in recent_perm[:25]]
-sale_rows = [[pretty_date(t["display_date"]), link_or_text(t["opa_account_num"], prop_title(by_parcel[t["opa_account_num"]])), money(t["total_consideration"])] for t in recent_sales[:25]]
+def hood_rows():
+    rows = []
+    latest = years_all[-1] if years_all else None
+    for h in HOODS:
+        hp = [p for p in props if p["hood"] == h]
+        sf_vals = [assess_by[p["parcel_number"]].get(latest) for p in hp if p["category_code_description"] == "SINGLE FAMILY"]
+        sf_vals = [v for v in sf_vals if v]
+        rows.append([
+            f"<b>{esc(h)}</b>",
+            f"{len(hp):,}",
+            money(statistics.median(sf_vals)) if len(sf_vals) > 50 else "n/a",
+            f"{sum(v['hood'] == h for v in open_viol):,}",
+            f"{sum(r['hood'] == h for r in req_30):,}",
+            f"{sum(l['hood'] == h for l in active):,}",
+        ])
+    return rows
 
-home_top = hero(
-    "Fishtown, Philadelphia", "Know the block before you sign the lease",
-    "Code violations, permits, assessed values, rental licenses and 311 history for every address in ZIP 19125, in one place.",
-    "<div class=\"search-wrap\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M20 20l-4-4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
-    "<input id=\"addr-search\" class=\"search big\" placeholder=\"Search an address, e.g. 1500 Frankford Ave\" autocomplete=\"off\" aria-label=\"Search an address\">"
-    "<ul id=\"addr-results\" class=\"results\"></ul></div>"
-    "<div class=\"chips\"><span>Try</span>"
+
+viol_rows = [[pretty_date(v["violationdate"]), link_or_text(v["opa_account_num"], title_case(v["address"])), esc(v["hood"]), esc(title_case(clean(v["violationcodetitle"])))] for v in recent_viol[:25]]
+perm_rows = [[pretty_date(x["permitissuedate"]), link_or_text(x["opa_account_num"], title_case(x["address"])), esc(x["hood"]), esc(title_case(clean(x["typeofwork"]) or x["permitdescription"]))] for x in recent_perm[:25]]
+sale_rows = [[pretty_date(t["display_date"]), link_or_text(t["opa_account_num"], prop_title(by_parcel[t["opa_account_num"]])), esc(t["hood"]), money(t["total_consideration"])] for t in recent_sales[:25]]
+
+SEARCH_ICON = ("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/>"
+               "<path d=\"M20 20l-4-4\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>")
+
+
+def search_box(placeholder, mode=""):
+    return (
+        f"<div class=\"search-wrap\">{SEARCH_ICON}"
+        f"<input id=\"addr-search\" class=\"search big\" placeholder=\"{esc(placeholder)}\" autocomplete=\"off\" aria-label=\"Search an address\"{f' data-mode=\"{mode}\"' if mode else ''}>"
+        "<ul id=\"addr-results\" class=\"results\"></ul></div>"
+    )
+
+
+rec_top = hero(
+    "Fishtown · Northern Liberties · East Kensington", "Property records, address by address",
+    "Code violations, permits, assessed values, sale history, rental licenses and 311 requests for every property in the three neighborhoods.",
+    search_box("Search an address, e.g. 1500 Frankford Ave")
+    + "<div class=\"chips\"><span>Try</span>"
     "<button class=\"chip\" data-q=\"frankford ave\">Frankford Ave</button>"
+    "<button class=\"chip\" data-q=\"n 2nd st\">N 2nd St</button>"
     "<button class=\"chip\" data-q=\"e girard ave\">Girard Ave</button>"
-    "<button class=\"chip\" data-q=\"e columbia ave\">Columbia Ave</button>"
-    "<button class=\"chip\" data-q=\"shackamaxon\">Shackamaxon St</button></div>",
+    "<button class=\"chip\" data-q=\"e norris st\">Norris St</button></div>",
 )
-body = (
+rec_body = (
     "<div class=\"stats lift\">"
     + stat("Properties", f"{len(props):,}")
     + stat("Open code violations", f"{len(open_viol):,}", tone="alert")
     + stat("311 requests, last 30 days", f"{len(req_30):,}")
     + stat("Active food businesses", f"{len(active)}")
     + "</div>"
+    + "<section><p class=\"eyebrow dark\">Side by side</p><h2>By neighborhood</h2>"
+    + table(["Neighborhood", "Properties", f"Median single-family assessment ({years_all[-1] if years_all else ''})", "Open violations", "311, last 30 days", "Active food businesses"], hood_rows())
+    + "</section>"
     + "<div class=\"grid-2\">"
     + (f"<section><p class=\"eyebrow dark\">Home values</p><h2>Median assessed value, single-family homes</h2>{sparkline(median_trend)}</section>" if median_trend else "")
     + f"<section><p class=\"eyebrow dark\">What neighbors report</p><h2>Top 311 requests, last 12 months</h2>{bars(top_req)}</section>"
     + "</div>"
     + "<section class=\"promo\"><div><p class=\"eyebrow dark\">Eat and drink</p><h2>"
     + f"{len(new_12)} new restaurants and food spots opened this year</h2><p class=\"muted\">See what opened, what closed and what used to be at every address.</p></div>"
-    + "<a class=\"btn\" href=\"restaurants/index.html\">Browse restaurants</a></section>"
-    + "<section><h2>Most recent recorded sales</h2><p class=\"muted\">From Department of Records deed filings, which usually run a few weeks to two months behind the actual sale.</p>" + table(["Date", "Address", "Price"], sale_rows, "No recorded sales in the last year.") + "</section>"
-    + "<section><h2>New code violations, last 30 days</h2>" + table(["Date", "Address", "Violation"], viol_rows) + "</section>"
-    + "<section><h2>New building permits, last 30 days</h2>" + table(["Date", "Address", "Work"], perm_rows) + "</section>"
+    + "<a class=\"btn\" href=\"../restaurants/index.html\">Browse restaurants</a></section>"
+    + "<section><h2>Most recent recorded sales</h2><p class=\"muted\">From Department of Records deed filings, which usually run a few weeks to two months behind the actual sale.</p>" + table(["Date", "Address", "Neighborhood", "Price"], sale_rows, "No recorded sales in the last year.") + "</section>"
+    + "<section><h2>New code violations, last 30 days</h2>" + table(["Date", "Address", "Neighborhood", "Violation"], viol_rows) + "</section>"
+    + "<section><h2>New building permits, last 30 days</h2>" + table(["Date", "Address", "Neighborhood", "Work"], perm_rows) + "</section>"
+)
+
+# ---------- nearby (home) ----------
+
+with open(os.path.join(RAW, "places.json"), encoding="utf-8") as f:
+    places = json.load(f)
+with open(os.path.join(ROOT, "data", "boundaries.json"), encoding="utf-8") as f:
+    boundaries = json.load(f)["neighborhoods"]
+
+
+# Example buttons: a home near a landmark corner in each neighborhood.
+ANCHORS = {"Fishtown": (39.9706, -75.1336),            # Frankford Ave and Girard Ave
+           "Northern Liberties": (39.9649, -75.1418),  # 2nd St and Poplar St
+           "East Kensington": (39.9815, -75.1296)}     # Frankford Ave and Norris St
+
+
+def central_parcel(hood):
+    cy, cx = ANCHORS[hood]
+    hp = [p for p in props if p["hood"] == hood and p["lat"] and p["category_code_description"] == "SINGLE FAMILY" and not p.get("unit")]
+    return min(hp, key=lambda p: (p["lat"] - cy) ** 2 + (p["lon"] - cx) ** 2)
+
+
+CATS = [("grocery", "Grocery stores"), ("pharmacy", "Pharmacies"), ("gym", "Gyms"), ("transit", "Transit"),
+        ("park", "Parks"), ("school", "Schools"), ("daycare", "Daycares")]
+cat_counts = collections.Counter(p["c"] for p in places)
+examples = "".join(
+    f"<button class=\"chip\" data-pid=\"{c['parcel_number']}\">{esc(h)}</button>"
+    for h in HOODS for c in [central_parcel(h)]
+)
+LOCATE_ICON = ("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"4\" fill=\"currentColor\"/>"
+               "<path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>")
+home_top = hero(
+    "Fishtown · Northern Liberties · East Kensington", "How close is everything?",
+    "Enter an address to see the nearest grocery stores, pharmacies, gyms, transit, parks, schools and daycares.",
+    search_box("Enter an address, e.g. 1200 Frankford Ave", mode="nearby")
+    + f"<div class=\"chips\"><span>Try</span>{examples}"
+    + f"<button class=\"chip locate\" id=\"locate\">{LOCATE_ICON}Use my location</button></div>",
+)
+home_body = (
+    "<div id=\"nearby\">"
+    + "<div class=\"stats lift seven\" id=\"nb-summary\">"
+    + "".join(
+        f"<div class=\"stat\" data-cat=\"{c}\"><div class=\"stat-label\">{esc(label)}</div>"
+        f"<div class=\"stat-value\">{cat_counts.get(c, 0):,}</div><div class=\"stat-note\">in and around the area</div></div>"
+        for c, label in CATS)
+    + "</div>"
+    + "<section id=\"nb-head\" class=\"nb-head\"><p class=\"eyebrow dark\">Pick an address</p>"
+    + "<h2>Search above, or try one of the examples</h2>"
+    + f"<p class=\"muted\">Covers every address in {AREA}. Places up to about a mile outside the neighborhoods are included, so a store just across the line still counts.</p></section>"
+    + "<div class=\"nb-grid\"><div id=\"nb-map\" class=\"nb-map\" role=\"region\" aria-label=\"Map of nearby places\"></div>"
+    + "<div id=\"nb-lists\" class=\"nb-lists\"></div></div>"
+    + "<p class=\"muted small-note\">Distances are straight-line. Walking times assume about 3 mph plus a little extra for street corners, so treat them as estimates. "
+    "The closest school is not necessarily your assigned public school: check the "
+    "<a href=\"https://www.philasd.org/schoolfinder/\" rel=\"nofollow\">School District's school finder</a>. "
+    "Daycares are licensed child care centers with their Keystone STARS quality rating (1 to 4) where one exists. "
+    "Grocery stores, pharmacies and gyms come from OpenStreetMap, which volunteers keep up to date, so a new opening can be missing for a while.</p>"
+    + "</div>"
+)
+LEAFLET = (
+    "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\" integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"\">"
+    "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\" integrity=\"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=\" crossorigin=\"\"></script>"
 )
 
 # ---------- about ----------
@@ -735,9 +843,16 @@ body = (
 about_top = hero("About", "Where this data comes from")
 about = (
     "<section class=\"prose\">"
-    "<p>Every page is built from public City of Philadelphia datasets published through OpenDataPhilly, refreshed automatically. "
-    "Coverage is ZIP code 19125, which includes Fishtown, East Kensington and part of Port Richmond.</p>"
-    "<ul>"
+    f"<p>Coverage is {AREA}, using the neighborhood boundaries published on OpenDataPhilly. "
+    "These neighborhoods don't follow ZIP codes, so every record is matched to a neighborhood by its location. Everything refreshes automatically every week.</p>"
+    "<h2>Nearby places</h2><ul>"
+    "<li><b>Grocery stores, pharmacies and gyms:</b> OpenStreetMap, &copy; OpenStreetMap contributors, available under the Open Database License.</li>"
+    "<li><b>Transit stops and routes:</b> SEPTA's published schedule data (GTFS). This site is not affiliated with or endorsed by SEPTA.</li>"
+    "<li><b>Parks and recreation centers:</b> Philadelphia Parks and Recreation, plus a few parks the city doesn't run, from OpenStreetMap.</li>"
+    "<li><b>Schools:</b> City of Philadelphia schools dataset, covering public, charter, Catholic and private schools.</li>"
+    "<li><b>Daycares:</b> Pennsylvania Department of Human Services list of licensed child care centers. Family and group child care homes operate out of private residences, so they are not shown.</li>"
+    "</ul>"
+    "<h2>Property and restaurant records</h2><ul>"
     "<li><b>Properties and assessments:</b> Office of Property Assessment.</li>"
     "<li><b>Sales:</b> Department of Records deed filings (real estate transfers). Buyer and seller names are not shown.</li>"
     "<li><b>Code violations, building permits and business licenses:</b> Department of Licenses and Inspections.</li>"
@@ -751,12 +866,16 @@ about = (
 
 # ---------- write ----------
 
-write("index.html", page("Fishtown, Philadelphia property and restaurant records", body, 0, top=home_top, description=
-                         "Look up any Fishtown, Philadelphia address: code violations, building permits, assessed values, rental licenses, 311 requests and restaurant openings."))
-write("about.html", page("About the data", about, 0, top=about_top))
-write("search.json", json.dumps(search_index, separators=(",", ":")))
+write("index.html", page("How close is everything? Fishtown, Northern Liberties and East Kensington", home_body, 0, top=home_top, tab="nearby", head=LEAFLET,
+                         description=f"Enter any address in {AREA}, Philadelphia to see the nearest grocery stores, pharmacies, gyms, transit, parks, schools and daycares."))
+write("records/index.html", page("Property records", rec_body, 1, top=rec_top, tab="records",
+                                 description=f"Look up any address in {AREA}, Philadelphia: code violations, building permits, assessed values, sale history, rental licenses and 311 requests."))
+write("about.html", page("About the data", about, 0, top=about_top, tab="about"))
+write("search.json", json.dumps({"h": HOODS, "r": search_index}, separators=(",", ":")))
+write("places.json", json.dumps(places, separators=(",", ":"), ensure_ascii=False))
+write("boundaries.json", json.dumps([{"name": b["name"], "polygons": b["polygons"]} for b in boundaries], separators=(",", ":")))
 asset_src = os.path.join(ROOT, "assets")
 shutil.copytree(asset_src, os.path.join(SITE, "assets"), dirs_exist_ok=True)
 write(".nojekyll", "")
 
-print(f"Built {len(props):,} property pages, {len(food):,} restaurant pages into site/")
+print(f"Built {len(props):,} property pages, {len(food):,} restaurant pages, {len(places):,} nearby places into site/")
